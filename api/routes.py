@@ -1,5 +1,4 @@
 import json
-import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -58,32 +57,28 @@ def _parse_response(raw):
 
 
 def _request(operation, params):
-    # 서울시 대중교통 경로조회(pathinfo) API는 공개 문서에
-    # serviceKey 요청변수가 없습니다. 인증키를 임의로 붙이지 않습니다.
-    query = dict(params)
-    service_key = (os.environ.get("SEOUL_BUS_API_KEY") or "").strip()
-    if not service_key:
-        raise SeoulBusApiError("Vercel 환경변수 SEOUL_BUS_API_KEY가 없습니다.")
-    # 서울시 버스 API 인증키는 ServiceKey 요청변수로 전달합니다.
-    query["ServiceKey"] = service_key
-    url = f"{API_BASE}/{operation}?" + urllib.parse.urlencode(query)
+    # pathinfo 경로조회 API의 공식 요청 예시는 별도 ServiceKey 없이
+    # getLocationInfo?stSrch=... 또는 경로 좌표 파라미터로 호출합니다.
+    # 따라서 다른 서울시 API용 SEOUL_BUS_API_KEY를 붙이지 않습니다.
+    query = urllib.parse.urlencode(params)
+    url = f"{API_BASE}/{operation}?" + query
     request = urllib.request.Request(
         url,
         headers={"User-Agent": "AnsimBus/1.0", "Accept": "application/json, application/xml"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with urllib.request.urlopen(request, timeout=12) as response:
             payload = _parse_response(response.read())
     except urllib.error.HTTPError as exc:
         detail = exc.read(500).decode("utf-8", "replace")
-        raise SeoulBusApiError(f"서울시 API HTTP 오류 {exc.code}: {detail[:180]}")
+        raise SeoulBusApiError(f"서울시 경로 API HTTP 오류 {exc.code}: {detail[:180]}")
     except urllib.error.URLError as exc:
-        raise SeoulBusApiError(f"서울시 API 서버 연결 실패: {exc.reason}")
+        raise SeoulBusApiError(f"서울시 경로 API 서버 연결 실패: {exc.reason}")
 
     code = _find_key(payload, "headerCd")
     message = _find_key(payload, "headerMsg")
     if code not in (None, "", "0", 0):
-        raise SeoulBusApiError(f"서울시 API 오류({code}): {message or '응답 오류'}")
+        raise SeoulBusApiError(f"서울시 경로 API 오류({code}): {message or '응답 오류'}")
     return payload
 
 
@@ -120,7 +115,6 @@ def _expand_embedded(value):
 
 
 def _extract_path_items(payload):
-    # API 응답 버전에 따라 itemList, AreaList 또는 dataString으로 결과가 올 수 있습니다.
     for collection_name in ("itemList", "AreaList"):
         collection = _find_key(payload, collection_name)
         if collection is not None:
@@ -139,7 +133,6 @@ def _extract_path_items(payload):
         embedded = _expand_embedded(_decode_embedded(data_string))
         return embedded if isinstance(embedded, list) else [embedded]
 
-    # 일부 응답은 결과 객체를 MsgBody 아래에 바로 반환합니다.
     if any(_find_key(payload, key) is not None for key in
            ("pathList", "distance", "routeNm", "routeId", "fname", "tname")):
         return [_expand_embedded(payload)]
@@ -255,7 +248,6 @@ class handler(BaseHTTPRequestHandler):
             direct_payload = None
             transfer_payload = None
             warnings = []
-            # 버스만 이용하는 경로와 버스·지하철 환승 경로를 병렬로 조회합니다.
             with ThreadPoolExecutor(max_workers=2) as executor:
                 direct_future = executor.submit(_request, "getPathInfoByBus", coordinates)
                 transfer_future = executor.submit(_request, "getPathInfoByBusNSub", coordinates)
