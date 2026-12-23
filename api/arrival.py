@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -88,7 +89,8 @@ def _api_get(url, params, service_key):
 
 
 def _normal(value):
-    return "".join(str(value or "").replace("번", "").split()).lower()
+    text = str(value or "").replace("번", "").lower()
+    return re.sub(r"[^0-9a-z가-힣]", "", text)
 
 
 def _resolve_boarding(route_name, station_name, service_key):
