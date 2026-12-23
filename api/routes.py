@@ -1,4 +1,5 @@
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -57,10 +58,14 @@ def _parse_response(raw):
 
 
 def _request(operation, params):
-    # pathinfo 경로조회 API의 공식 요청 예시는 별도 ServiceKey 없이
-    # getLocationInfo?stSrch=... 또는 경로 좌표 파라미터로 호출합니다.
-    # 따라서 다른 서울시 API용 SEOUL_BUS_API_KEY를 붙이지 않습니다.
-    query = urllib.parse.urlencode(params)
+    # API 오류 응답에서 serviceKey 파라미터가 필수임을 확인했습니다.
+    # 변수명은 대소문자를 구분하므로 정확히 소문자 serviceKey를 사용합니다.
+    service_key = (os.environ.get("SEOUL_BUS_API_KEY") or "").strip()
+    if not service_key:
+        raise SeoulBusApiError("Vercel 환경변수 SEOUL_BUS_API_KEY가 없습니다.")
+    query_params = dict(params)
+    query_params["serviceKey"] = service_key
+    query = urllib.parse.urlencode(query_params)
     url = f"{API_BASE}/{operation}?" + query
     request = urllib.request.Request(
         url,
