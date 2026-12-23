@@ -58,14 +58,9 @@ def _parse_response(raw):
 
 
 def _request(operation, params):
-    api_key = os.environ.get("SEOUL_BUS_API_KEY")
-    if not api_key:
-        raise SeoulBusApiError("Vercel 환경변수 SEOUL_BUS_API_KEY가 설정되지 않았습니다.")
-
+    # 서울시 대중교통 경로조회(pathinfo) API는 공개 문서에
+    # serviceKey 요청변수가 없습니다. 인증키를 임의로 붙이지 않습니다.
     query = dict(params)
-    # 서울시 API 문서의 인증키 파라미터는 대소문자를 구분하는 serviceKey입니다.
-    query["serviceKey"] = api_key
-    query["resultType"] = "json"
     url = f"{API_BASE}/{operation}?" + urllib.parse.urlencode(query)
     request = urllib.request.Request(
         url,
