@@ -100,7 +100,7 @@ def _decode_embedded(value):
                     return _xml_to_value(ET.fromstring(text))
                 except ET.ParseError:
                     pass
-            return {"dataString": text}
+            return text
     return value
 
 
