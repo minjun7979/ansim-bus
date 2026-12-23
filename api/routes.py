@@ -243,6 +243,28 @@ class handler(BaseHTTPRequestHandler):
                 return
 
             destination = _search_location(destination_query)
+
+            # 현재 위치가 목적지와 사실상 같은 장소라면 대중교통 경로 API를 호출하지 않습니다.
+            # 학교·건물 내부 GPS 오차를 고려해 150m 이내를 같은 장소로 처리합니다.
+            from math import radians, sin, cos, sqrt, atan2
+            lat1 = radians(origin["latitude"])
+            lat2 = radians(destination["latitude"])
+            dlat = lat2 - lat1
+            dlon = radians(destination["longitude"] - origin["longitude"])
+            haversine = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
+            same_place_distance = 6371000 * 2 * atan2(sqrt(haversine), sqrt(1 - haversine))
+            if same_place_distance <= 150:
+                self._send(200, {
+                    "status": "success",
+                    "same_location": True,
+                    "origin": origin,
+                    "destination": destination,
+                    "direct_routes": [],
+                    "transfer_routes": [],
+                    "message": "현재 위치가 목적지와 가까워 경로 검색이 필요하지 않습니다."
+                })
+                return
+
             coordinates = {
                 "startX": str(origin["longitude"]),
                 "startY": str(origin["latitude"]),
