@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: ansim-bus
+    runtime: python
+    buildCommand: ""
+    startCommand: python server.py
+    healthCheckPath: /health
