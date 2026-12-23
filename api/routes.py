@@ -104,33 +104,45 @@ def _decode_embedded(value):
     return value
 
 
-def _extract_path_items(payload):
-    item_list = _find_key(payload, "itemList")
-    decoded = _decode_embedded(item_list) if item_list is not None else None
+def _expand_embedded(value):
+    if isinstance(value, list):
+        return [_expand_embedded(item) for item in value]
+    if isinstance(value, dict):
+        expanded = {}
+        for key, item in value.items():
+            if str(key).lower() in ("pathlist", "datastring") and isinstance(item, str):
+                decoded = _decode_embedded(item)
+                expanded[key] = _expand_embedded(decoded)
+            else:
+                expanded[key] = _expand_embedded(item)
+        return expanded
+    return value
 
-    if isinstance(decoded, list):
-        return decoded
-    if isinstance(decoded, dict):
-        data_string = _find_key(decoded, "dataString")
-        if data_string is not None:
-            embedded = _decode_embedded(data_string)
-            if isinstance(embedded, list):
-                return embedded
-            if isinstance(embedded, dict) and "dataString" not in embedded:
-                nested = _find_key(embedded, "itemList")
-                if isinstance(nested, list):
-                    return nested
-                return [embedded]
-            return [embedded]
-        nested = _find_key(decoded, "itemList")
-        if isinstance(nested, list):
-            return nested
-        return [decoded]
+
+def _extract_path_items(payload):
+    # API 응답 버전에 따라 itemList, AreaList 또는 dataString으로 결과가 올 수 있습니다.
+    for collection_name in ("itemList", "AreaList"):
+        collection = _find_key(payload, collection_name)
+        if collection is not None:
+            decoded = _expand_embedded(_decode_embedded(collection))
+            if isinstance(decoded, list):
+                return decoded
+            if isinstance(decoded, dict):
+                data_string = _find_key(decoded, "dataString")
+                if data_string is not None:
+                    embedded = _expand_embedded(_decode_embedded(data_string))
+                    return embedded if isinstance(embedded, list) else [embedded]
+                return [decoded]
 
     data_string = _find_key(payload, "dataString")
     if data_string is not None:
-        embedded = _decode_embedded(data_string)
+        embedded = _expand_embedded(_decode_embedded(data_string))
         return embedded if isinstance(embedded, list) else [embedded]
+
+    # 일부 응답은 결과 객체를 MsgBody 아래에 바로 반환합니다.
+    if any(_find_key(payload, key) is not None for key in
+           ("pathList", "distance", "routeNm", "routeId", "fname", "tname")):
+        return [_expand_embedded(payload)]
     return []
 
 
