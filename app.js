@@ -210,6 +210,15 @@ async function searchRoutes(event) {
 
     const startName = data.origin?.name || origin;
     const endName = data.destination?.name || destination;
+
+    if (data.same_location) {
+      resultSummary.textContent = '현재 위치가 ' + endName + ' 근처입니다. 이미 목적지에 도착해 있어 대중교통 경로가 필요하지 않습니다.';
+      directRoutes.replaceChildren();
+      transferRoutes.replaceChildren();
+      apiWarning.hidden = true;
+      return;
+    }
+
     resultSummary.textContent = startName + ' → ' + endName + ' 경로 검색 결과입니다.';
     renderGroup(directRoutes, data.direct_routes, '직행 버스');
     renderGroup(transferRoutes, data.transfer_routes, '환승 경로');
