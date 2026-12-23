@@ -67,7 +67,8 @@ async function getCurrentLocation() {
       }
     } catch (error) {
       console.error('주변 정류장 API 오류:', error);
-      locationStatus.textContent = 'GPS는 확인했지만 정류장 조회에 실패했습니다: ' + error.message;
+      // GPS 좌표는 이미 확보했습니다. 정류장 API 오류와 GPS 오류를 구분해 표시합니다.
+      locationStatus.textContent = '현재 위치 확인 완료! (GPS 정상) 주변 정류장 조회만 실패했습니다: ' + error.message;
     } finally {
       setLocationButton(false);
     }
