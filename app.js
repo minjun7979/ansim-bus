@@ -226,9 +226,31 @@ async function searchRoutes(event) {
     }
   } catch (error) {
     console.error('경로 검색 오류:', error);
-    resultSummary.textContent = '경로를 불러오지 못했습니다.';
+    resultSummary.textContent = '서울시 경로 서버에 연결하지 못했습니다.';
     apiWarning.hidden = false;
-    apiWarning.textContent = error.message;
+    apiWarning.replaceChildren();
+    apiWarning.append(document.createTextNode('서울시 경로 API 응답이 지연되고 있습니다. 실제 대중교통 경로는 아래에서 확인할 수 있습니다. '));
+
+    // 서울시 경로 API가 응답하지 않을 때 Google 지도 대중교통 길찾기로 연결하는 대체 경로입니다.
+    const fallbackUrl = new URL('https://www.google.com/maps/dir/');
+    fallbackUrl.searchParams.set('api', '1');
+    if (origin === '현재 위치' && currentLatitude !== null && currentLongitude !== null) {
+      fallbackUrl.searchParams.set('origin', currentLatitude + ',' + currentLongitude);
+    } else {
+      fallbackUrl.searchParams.set('origin', origin);
+    }
+    fallbackUrl.searchParams.set('destination', destination);
+    fallbackUrl.searchParams.set('travelmode', 'transit');
+
+    const fallbackLink = document.createElement('a');
+    fallbackLink.href = fallbackUrl.toString();
+    fallbackLink.target = '_blank';
+    fallbackLink.rel = 'noopener noreferrer';
+    fallbackLink.textContent = 'Google 지도에서 대중교통 경로 확인하기';
+    fallbackLink.style.display = 'inline-block';
+    fallbackLink.style.marginTop = '10px';
+    fallbackLink.style.fontWeight = '700';
+    apiWarning.append(document.createElement('br'), fallbackLink);
   } finally {
     button.disabled = false;
     button.textContent = '경로 검색';
