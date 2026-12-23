@@ -1,4 +1,5 @@
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -44,9 +45,11 @@ def _find_key(value, wanted):
 
 
 def _call_seoul_api(tm_x, tm_y):
-    # 서울특별시_정류소정보조회 서비스의 좌표검색 기능은
-    # tmX, tmY, radius를 요청변수로 사용하며 serviceKey는 명세에 없습니다.
+    service_key = (os.environ.get("SEOUL_BUS_API_KEY") or "").strip()
+    if not service_key:
+        raise RuntimeError("Vercel 환경변수 SEOUL_BUS_API_KEY가 없습니다.")
     query = urllib.parse.urlencode({
+        "ServiceKey": service_key,
         "tmX": f"{tm_x:.2f}",
         "tmY": f"{tm_y:.2f}",
         "radius": "500"
