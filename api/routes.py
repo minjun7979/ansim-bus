@@ -72,13 +72,13 @@ def _request(operation, params):
         headers={"User-Agent": "AnsimBus/1.0", "Accept": "application/json, application/xml"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=12) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:
             payload = _parse_response(response.read())
     except urllib.error.HTTPError as exc:
         detail = exc.read(500).decode("utf-8", "replace")
         raise SeoulBusApiError(f"서울시 경로 API HTTP 오류 {exc.code}: {detail[:180]}")
     except urllib.error.URLError as exc:
-        raise SeoulBusApiError(f"서울시 경로 API 서버 연결 실패: {exc.reason}")
+        raise SeoulBusApiError(f"서울시 경로 API ({operation}) 서버 연결 실패: {exc.reason}")
 
     code = _find_key(payload, "headerCd")
     message = _find_key(payload, "headerMsg")
