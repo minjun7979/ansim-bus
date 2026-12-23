@@ -5,10 +5,6 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler
-from pyproj import Transformer
-
-# 서울시 좌표기반 정류소 API의 tmX/tmY 입력용 좌표 변환
-_to_tm = Transformer.from_crs("EPSG:4326", "EPSG:2097", always_xy=True)
 
 
 def _xml_to_value(element):
@@ -30,7 +26,7 @@ def _xml_to_value(element):
 def _find_key(value, wanted):
     if isinstance(value, dict):
         for key, item in value.items():
-            if key.lower() == wanted.lower():
+            if str(key).lower() == wanted.lower():
                 return item
         for item in value.values():
             found = _find_key(item, wanted)
@@ -44,17 +40,24 @@ def _find_key(value, wanted):
     return None
 
 
-def _call_seoul_api(params):
+def _call_seoul_api(longitude, latitude):
     api_key = os.environ.get("SEOUL_BUS_API_KEY")
     if not api_key:
         raise RuntimeError("Vercel 환경변수 SEOUL_BUS_API_KEY가 설정되지 않았습니다.")
 
-    query = dict(params)
-    # 서울시 버스 API는 serviceKey(소문자 s)를 사용합니다.
-    query["serviceKey"] = api_key
-    query["resultType"] = "json"
-    url = "http://ws.bus.go.kr/api/rest/stationinfo/getStationByPos?" + urllib.parse.urlencode(query)
-    request = urllib.request.Request(url, headers={"User-Agent": "AnsimBus/1.0", "Accept": "application/json, application/xml"})
+    # 이 API는 tmX/tmY 입력값에 GPS 경도·위도 값을 전달합니다.
+    query = urllib.parse.urlencode({
+        "serviceKey": api_key,
+        "resultType": "json",
+        "tmX": f"{longitude:.7f}",
+        "tmY": f"{latitude:.7f}",
+        "radius": "500"
+    })
+    url = "http://ws.bus.go.kr/api/rest/stationinfo/getStationByPos?" + query
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "AnsimBus/1.0", "Accept": "application/json, application/xml"}
+    )
     with urllib.request.urlopen(request, timeout=12) as response:
         raw = response.read()
 
@@ -74,23 +77,18 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         try:
-            lat = float(params.get("lat", [""])[0])
-            lon = float(params.get("lon", [""])[0])
+            latitude = float(params.get("lat", [""])[0])
+            longitude = float(params.get("lon", [""])[0])
         except (TypeError, ValueError, IndexError):
             self._send(400, {"status": "error", "message": "GPS 좌표(lat, lon)가 올바르지 않습니다."})
             return
 
-        if not (33.0 <= lat <= 39.5 and 124.0 <= lon <= 132.0):
+        if not (33.0 <= latitude <= 39.5 and 124.0 <= longitude <= 132.0):
             self._send(400, {"status": "error", "message": "대한민국 범위 안의 위치만 조회할 수 있습니다."})
             return
 
         try:
-            tm_x, tm_y = _to_tm.transform(lon, lat)
-            payload = _call_seoul_api({
-                "tmX": f"{tm_x:.2f}",
-                "tmY": f"{tm_y:.2f}",
-                "radius": "500"
-            })
+            payload = _call_seoul_api(longitude, latitude)
             raw_items = _find_key(payload, "itemList")
             if isinstance(raw_items, dict):
                 raw_items = [raw_items]
@@ -112,7 +110,7 @@ class handler(BaseHTTPRequestHandler):
 
             self._send(200, {
                 "status": "success",
-                "message": f"주변 정류소 {len(stops)}곳을 찾았습니다.",
+                "message": f"주변 정류장 {len(stops)}곳을 찾았습니다.",
                 "stops": stops
             })
         except urllib.error.HTTPError as exc:
