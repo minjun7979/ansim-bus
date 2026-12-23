@@ -62,3 +62,11 @@ footer { text-align: center; color: #9aa6ba; font-size: 12px; padding: 10px; }
   .input-row { flex-direction: column; }
   .secondary { width: 100%; }
 }
+
+
+.route-arrival {
+  margin: 7px 0 0;
+  color: #2454c8;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
