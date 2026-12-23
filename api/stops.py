@@ -1,10 +1,13 @@
 import json
-import os
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler
+from pyproj import Transformer
+
+# GPS(WGS84) 좌표를 서울시 정류소 API의 TM 좌표로 변환합니다.
+_to_tm = Transformer.from_crs("EPSG:4326", "EPSG:2097", always_xy=True)
 
 
 def _xml_to_value(element):
@@ -40,37 +43,26 @@ def _find_key(value, wanted):
     return None
 
 
-def _call_seoul_api(longitude, latitude):
-    api_key = os.environ.get("SEOUL_BUS_API_KEY")
-    if not api_key:
-        raise RuntimeError("Vercel 환경변수 SEOUL_BUS_API_KEY가 설정되지 않았습니다.")
-
-    # 이 API는 tmX/tmY 입력값에 GPS 경도·위도 값을 전달합니다.
+def _call_seoul_api(tm_x, tm_y):
+    # 서울특별시_정류소정보조회 서비스의 좌표검색 기능은
+    # tmX, tmY, radius를 요청변수로 사용하며 serviceKey는 명세에 없습니다.
     query = urllib.parse.urlencode({
-        "serviceKey": api_key,
-        "resultType": "json",
-        "tmX": f"{longitude:.7f}",
-        "tmY": f"{latitude:.7f}",
+        "tmX": f"{tm_x:.2f}",
+        "tmY": f"{tm_y:.2f}",
         "radius": "500"
     })
     url = "http://ws.bus.go.kr/api/rest/stationinfo/getStationByPos?" + query
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "AnsimBus/1.0", "Accept": "application/json, application/xml"}
+        headers={"User-Agent": "AnsimBus/1.0", "Accept": "application/xml, text/xml"}
     )
     with urllib.request.urlopen(request, timeout=12) as response:
         raw = response.read()
 
     try:
-        payload = json.loads(raw.decode("utf-8-sig"))
+        return json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        payload = _xml_to_value(ET.fromstring(raw))
-
-    code = _find_key(payload, "headerCd")
-    message = _find_key(payload, "headerMsg")
-    if code not in (None, "", "0", 0):
-        raise RuntimeError(f"서울시 버스 API 오류({code}): {message or '응답 오류'}")
-    return payload
+        return _xml_to_value(ET.fromstring(raw))
 
 
 class handler(BaseHTTPRequestHandler):
@@ -88,8 +80,11 @@ class handler(BaseHTTPRequestHandler):
             return
 
         try:
-            payload = _call_seoul_api(longitude, latitude)
-            raw_items = _find_key(payload, "itemList")
+            tm_x, tm_y = _to_tm.transform(longitude, latitude)
+            payload = _call_seoul_api(tm_x, tm_y)
+            raw_items = _find_key(payload, "stationList")
+            if raw_items is None:
+                raw_items = _find_key(payload, "itemList")
             if isinstance(raw_items, dict):
                 raw_items = [raw_items]
             elif not isinstance(raw_items, list):
@@ -100,9 +95,9 @@ class handler(BaseHTTPRequestHandler):
                 if not isinstance(item, dict):
                     continue
                 stops.append({
-                    "name": item.get("stationNm"),
+                    "name": item.get("stationNm") or item.get("stNm"),
                     "ars_id": item.get("arsId"),
-                    "station_id": item.get("stId") or item.get("stationId"),
+                    "station_id": item.get("stationId") or item.get("stId"),
                     "distance": item.get("dist"),
                     "latitude": item.get("gpsY"),
                     "longitude": item.get("gpsX")
@@ -114,9 +109,10 @@ class handler(BaseHTTPRequestHandler):
                 "stops": stops
             })
         except urllib.error.HTTPError as exc:
-            self._send(502, {"status": "upstream_error", "message": f"서울시 API HTTP 오류: {exc.code}"})
+            detail = exc.read(500).decode("utf-8", "replace")
+            self._send(502, {"status": "upstream_error", "message": f"서울시 정류소 API HTTP 오류 {exc.code}: {detail[:180]}"})
         except urllib.error.URLError:
-            self._send(502, {"status": "upstream_error", "message": "서울시 버스 API 서버에 연결하지 못했습니다."})
+            self._send(502, {"status": "upstream_error", "message": "서울시 정류소 API 서버에 연결하지 못했습니다."})
         except Exception as exc:
             print("stops API error:", repr(exc))
             self._send(502, {"status": "upstream_error", "message": str(exc)})
