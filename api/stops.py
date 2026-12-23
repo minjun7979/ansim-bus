@@ -52,9 +52,9 @@ class handler(BaseHTTPRequestHandler):
                 xml_data = response.read()
 
             root = ET.fromstring(xml_data)
-            header = root.find(".//header")
-            result_code = header.findtext("resultCode") if header is not None else None
-            result_msg = header.findtext("resultMsg") if header is not None else None
+            header = root.find(".//msgHeader")
+            result_code = header.findtext("headerCd") if header is not None else None
+            result_msg = header.findtext("headerMsg") if header is not None else None
 
             if result_code not in (None, "0"):
                 self._send(502, {
