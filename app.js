@@ -5,13 +5,22 @@ const originInput = document.querySelector('#origin');
 const destinationInput = document.querySelector('#destination');
 const locationButton = document.querySelector('#location-button');
 const locationStatus = document.querySelector('#location-status');
+const nearbyStops = document.querySelector('#nearby-stops');
 const errorMessage = document.querySelector('#form-error');
 const emptyState = document.querySelector('#empty-state');
-const searchSummary = document.querySelector('#search-summary');
-const summaryText = document.querySelector('#summary-text');
+const routeResults = document.querySelector('#route-results');
+const resultSummary = document.querySelector('#result-summary');
+const directRoutes = document.querySelector('#direct-routes');
+const transferRoutes = document.querySelector('#transfer-routes');
+const apiWarning = document.querySelector('#api-warning');
 
 let currentLatitude = null;
 let currentLongitude = null;
+
+function setLocationButton(loading) {
+  locationButton.disabled = loading;
+  locationButton.textContent = loading ? '위치 확인 중...' : '📍 현재 위치 확인';
+}
 
 async function getCurrentLocation() {
   if (!navigator.geolocation) {
@@ -19,9 +28,10 @@ async function getCurrentLocation() {
     return;
   }
 
-  locationButton.disabled = true;
-  locationButton.textContent = '위치 확인 중...';
-  locationStatus.textContent = '현재 위치를 확인하고 주변 정류소를 검색하고 있습니다.';
+  setLocationButton(true);
+  locationStatus.textContent = '현재 위치를 확인하고 주변 정류장을 검색하고 있습니다.';
+  nearbyStops.hidden = true;
+  nearbyStops.replaceChildren();
 
   navigator.geolocation.getCurrentPosition(async (position) => {
     currentLatitude = position.coords.latitude;
@@ -29,62 +39,207 @@ async function getCurrentLocation() {
     originInput.value = '현재 위치';
 
     try {
-      const response = await fetch(
-        `/api/stops?lat=${encodeURIComponent(currentLatitude)}&lon=${encodeURIComponent(currentLongitude)}`
-      );
+      const query = new URLSearchParams({
+        lat: String(currentLatitude),
+        lon: String(currentLongitude)
+      });
+      const response = await fetch('/api/stops?' + query.toString());
       const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || `서버 오류 (${response.status})`);
+      if (!response.ok || data.status !== 'success') {
+        throw new Error(data.message || '주변 정류장 조회에 실패했습니다.');
       }
 
-      if (data.status === 'success') {
-        const stops = Array.isArray(data.stops) ? data.stops : [];
-        locationStatus.textContent = stops.length
-          ? `현재 위치 확인 완료! 주변 정류소 ${stops.length}곳을 찾았습니다.`
-          : '현재 위치는 확인했지만 주변 정류소가 검색되지 않았습니다.';
-        console.log('주변 정류소:', stops);
-      } else {
-        locationStatus.textContent = data.message || '정류소 조회에 실패했습니다.';
+      const stops = Array.isArray(data.stops) ? data.stops : [];
+      locationStatus.textContent = stops.length
+        ? '현재 위치 확인 완료! 주변 정류장 ' + stops.length + '곳을 찾았습니다.'
+        : '위치는 확인했지만 주변 정류장을 찾지 못했습니다.';
+      if (stops.length) {
+        nearbyStops.hidden = false;
+        const title = document.createElement('strong');
+        title.textContent = '가까운 정류장';
+        nearbyStops.append(title);
+        stops.slice(0, 5).forEach((stop) => {
+          const item = document.createElement('span');
+          const distance = stop.distance ? ' · ' + stop.distance + 'm' : '';
+          item.textContent = (stop.name || '정류장') + distance;
+          nearbyStops.append(item);
+        });
       }
     } catch (error) {
-      console.error('정류소 API 오류:', error);
-      locationStatus.textContent = `위치는 확인했지만 정류소 조회에 실패했습니다: ${error.message}`;
+      console.error('주변 정류장 API 오류:', error);
+      locationStatus.textContent = 'GPS는 확인했지만 정류장 조회에 실패했습니다: ' + error.message;
     } finally {
-      locationButton.disabled = false;
-      locationButton.textContent = '📍 현재 위치 확인';
+      setLocationButton(false);
     }
   }, (error) => {
-    console.error(error);
     const messages = {
       1: '위치 권한이 거부되었습니다. 브라우저에서 위치 권한을 허용해 주세요.',
       2: '현재 위치를 확인할 수 없습니다.',
       3: '위치 확인 시간이 초과되었습니다. 다시 시도해 주세요.'
     };
     locationStatus.textContent = messages[error.code] || '위치를 확인하지 못했습니다.';
-    locationButton.disabled = false;
-    locationButton.textContent = '📍 현재 위치 확인';
-  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    setLocationButton(false);
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
 }
 
-locationButton.addEventListener('click', getCurrentLocation);
+function collectObjects(value, output = []) {
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectObjects(item, output));
+  } else if (value && typeof value === 'object') {
+    output.push(value);
+    Object.values(value).forEach((item) => collectObjects(item, output));
+  }
+  return output;
+}
 
-form.addEventListener('submit', (event) => {
+function firstValue(objects, names) {
+  for (const object of objects) {
+    for (const name of names) {
+      const value = object[name];
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        return String(value);
+      }
+    }
+  }
+  return '';
+}
+
+function formatDuration(value) {
+  if (!value) return '';
+  const number = Number(String(value).replace(/[^0-9.]/g, ''));
+  if (!Number.isFinite(number) || number <= 0) return String(value);
+  if (number >= 60 && number % 60 === 0) return (number / 60) + '시간';
+  return Math.round(number) + '분';
+}
+
+function createRouteCard(route, index, groupName) {
+  const card = document.createElement('article');
+  card.className = 'route-card';
+
+  const objects = collectObjects(route);
+  const name = firstValue(objects, ['routeNm', 'busRouteNm', 'routeName', 'lineName', 'subwayNm']);
+  const board = firstValue(objects, ['fname', 'startStationNm', 'boardingStation', 'fromName']);
+  const alight = firstValue([...objects].reverse(), ['tname', 'endStationNm', 'alightingStation', 'toName']);
+  const time = firstValue(objects, ['time', 'totTime', 'travelTime', 'duration']);
+  const distance = firstValue(objects, ['distance', 'totalDistance']);
+  const description = firstValue(objects, ['description', 'dataString']);
+
+  const heading = document.createElement('h4');
+  heading.textContent = name || (groupName + ' ' + (index + 1));
+  card.append(heading);
+
+  if (board || alight) {
+    const stops = document.createElement('p');
+    stops.className = 'route-stops';
+    stops.textContent = (board || '승차 위치 정보 없음') + ' → ' + (alight || '하차 위치 정보 없음');
+    card.append(stops);
+  }
+
+  const meta = document.createElement('p');
+  meta.className = 'route-meta';
+  const parts = [];
+  if (time) parts.push('예상 ' + formatDuration(time));
+  if (distance) parts.push('거리 ' + distance);
+  meta.textContent = parts.length ? parts.join(' · ') : '경로 상세정보';
+  card.append(meta);
+
+  if (description && !name) {
+    const detail = document.createElement('p');
+    detail.className = 'route-detail';
+    detail.textContent = description.slice(0, 500);
+    card.append(detail);
+  }
+
+  return card;
+}
+
+function renderGroup(container, routes, label) {
+  container.replaceChildren();
+  if (!Array.isArray(routes) || routes.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'no-route';
+    empty.textContent = '조회된 ' + label + '가 없습니다.';
+    container.append(empty);
+    return;
+  }
+  routes.slice(0, 6).forEach((route, index) => {
+    container.append(createRouteCard(route, index, label));
+  });
+}
+
+async function searchRoutes(event) {
   event.preventDefault();
+  errorMessage.textContent = '';
+  apiWarning.hidden = true;
   const origin = originInput.value.trim();
   const destination = destinationInput.value.trim();
-  errorMessage.textContent = '';
 
   if (!origin || !destination) {
     errorMessage.textContent = '출발지와 도착지를 모두 입력해 주세요.';
     return;
   }
-  if (origin === destination) {
+  if (origin !== '현재 위치' && origin === destination) {
     errorMessage.textContent = '출발지와 도착지가 같습니다.';
     return;
   }
 
+  const button = form.querySelector('.primary');
+  button.disabled = true;
+  button.textContent = '경로 검색 중...';
+  routeResults.hidden = false;
   emptyState.hidden = true;
-  searchSummary.hidden = false;
-  summaryText.textContent = `${origin}에서 ${destination}까지의 경로 검색 화면입니다. 주변 정류소 조회는 연결되었으며, 목적지 경로 검색은 다음 단계에서 연결합니다.`;
+  resultSummary.textContent = '서울시 교통정보 서버에서 경로를 찾고 있습니다.';
+  directRoutes.replaceChildren();
+  transferRoutes.replaceChildren();
+
+  try {
+    const query = new URLSearchParams({ destination });
+    if (currentLatitude !== null && currentLongitude !== null && origin === '현재 위치') {
+      query.set('lat', String(currentLatitude));
+      query.set('lon', String(currentLongitude));
+    } else {
+      query.set('origin', origin);
+    }
+
+    const response = await fetch('/api/routes?' + query.toString());
+    const data = await response.json();
+    if (!response.ok || data.status !== 'success') {
+      throw new Error(data.message || '경로 검색에 실패했습니다.');
+    }
+
+    const startName = data.origin?.name || origin;
+    const endName = data.destination?.name || destination;
+    resultSummary.textContent = startName + ' → ' + endName + ' 경로 검색 결과입니다.';
+    renderGroup(directRoutes, data.direct_routes, '직행 버스');
+    renderGroup(transferRoutes, data.transfer_routes, '환승 경로');
+
+    if (Array.isArray(data.warnings) && data.warnings.length) {
+      apiWarning.hidden = false;
+      apiWarning.textContent = data.warnings.join(' / ');
+    }
+
+    if ((!data.direct_routes || data.direct_routes.length === 0) &&
+        (!data.transfer_routes || data.transfer_routes.length === 0)) {
+      apiWarning.hidden = false;
+      apiWarning.textContent = '검색된 경로가 없습니다. 목적지 이름을 바꾸거나 출발 위치를 다시 확인해 주세요.';
+    }
+  } catch (error) {
+    console.error('경로 검색 오류:', error);
+    resultSummary.textContent = '경로를 불러오지 못했습니다.';
+    apiWarning.hidden = false;
+    apiWarning.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = '경로 검색';
+  }
+}
+
+locationButton.addEventListener('click', getCurrentLocation);
+originInput.addEventListener('input', () => {
+  if (originInput.value.trim() !== '현재 위치') {
+    currentLatitude = null;
+    currentLongitude = null;
+    nearbyStops.hidden = true;
+  }
 });
+form.addEventListener('submit', searchRoutes);
