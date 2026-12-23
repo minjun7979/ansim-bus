@@ -45,10 +45,10 @@ button:disabled { opacity: .6; cursor: wait; }
 .route-group h3 { margin: 0 0 10px; font-size: 16px; }
 .route-help { color: var(--muted); font-size: 12px; margin: -2px 0 10px; }
 .route-list { display: grid; gap: 10px; }
-.route-card { border: 1px solid var(--line); border-radius: 14px; padding: 15px; background: #fff; }
+.route-card { border: 1px solid var(--line); border-radius: 14px; padding: 15px; background: #fff; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }\n.route-card:hover, .route-card:focus-visible { border-color: var(--blue); box-shadow: 0 5px 18px rgba(50,104,232,.12); outline: none; transform: translateY(-1px); }
 .route-card h4 { margin: 0 0 7px; font-size: 16px; }
 .route-stops { margin: 0 0 7px; color: #394964; font-size: 14px; line-height: 1.6; }
-.route-meta { margin: 0; color: var(--muted); font-size: 12px; }
+.route-meta { margin: 0; color: var(--muted); font-size: 12px; }\n.route-map-hint { margin: 10px 0 0; color: var(--blue); font-size: 12px; font-weight: 700; }
 .route-detail { margin: 8px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .no-route { margin: 0; padding: 13px; border-radius: 12px; background: #f6f8fc; color: var(--muted); font-size: 13px; }
 .notice { background: #fff7e8; border-radius: 12px; color: #8a5a0a; padding: 14px; font-size: 13px; line-height: 1.6; margin-top: 18px; }
