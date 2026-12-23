@@ -58,33 +58,56 @@ def _parse_response(raw):
 
 
 def _request(operation, params):
-    # API 오류 응답에서 serviceKey 파라미터가 필수임을 확인했습니다.
-    # 변수명은 대소문자를 구분하므로 정확히 소문자 serviceKey를 사용합니다.
+    # Vercel 함수가 장시간 멈추지 않도록 짧은 제한시간과 일시 오류 재시도를 사용합니다.
     service_key = (os.environ.get("SEOUL_BUS_API_KEY") or "").strip()
     if not service_key:
         raise SeoulBusApiError("Vercel 환경변수 SEOUL_BUS_API_KEY가 없습니다.")
+
     query_params = dict(params)
     query_params["serviceKey"] = service_key
     query = urllib.parse.urlencode(query_params)
     url = f"{API_BASE}/{operation}?" + query
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "AnsimBus/1.0", "Accept": "application/json, application/xml"}
+        headers={
+            "User-Agent": "AnsimBus/1.1",
+            "Accept": "application/json, application/xml",
+            "Connection": "close"
+        }
     )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            payload = _parse_response(response.read())
-    except urllib.error.HTTPError as exc:
-        detail = exc.read(500).decode("utf-8", "replace")
-        raise SeoulBusApiError(f"서울시 경로 API HTTP 오류 {exc.code}: {detail[:180]}")
-    except urllib.error.URLError as exc:
-        raise SeoulBusApiError(f"서울시 경로 API ({operation}) 서버 연결 실패: {exc.reason}")
 
-    code = _find_key(payload, "headerCd")
-    message = _find_key(payload, "headerMsg")
-    if code not in (None, "", "0", 0):
-        raise SeoulBusApiError(f"서울시 경로 API 오류({code}): {message or '응답 오류'}")
-    return payload
+    last_error = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(request, timeout=4.5) as response:
+                payload = _parse_response(response.read())
+
+            code = _find_key(payload, "headerCd")
+            message = _find_key(payload, "headerMsg")
+            if code not in (None, "", "0", 0):
+                raise SeoulBusApiError(f"서울시 경로 API 오류({code}): {message or '응답 오류'}")
+            return payload
+
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(500).decode("utf-8", "replace")
+            last_error = SeoulBusApiError(
+                f"서울시 경로 API HTTP 오류 {exc.code}: {detail[:180]}"
+            )
+            # 서버 측 일시 오류(5xx)만 한 번 재시도하고 인증·요청 오류(4xx)는 반복하지 않습니다.
+            if not (500 <= exc.code <= 599) or attempt == 1:
+                raise last_error
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_error = SeoulBusApiError(
+                f"서울시 경로 API ({operation}) 연결 지연 또는 실패: {getattr(exc, 'reason', str(exc))}"
+            )
+            if attempt == 1:
+                raise last_error
+
+        if attempt == 0:
+            import time
+            time.sleep(0.25)
+
+    raise last_error or SeoulBusApiError("서울시 경로 API 요청에 실패했습니다.")
 
 
 def _decode_embedded(value):
