@@ -61,6 +61,11 @@ def _request(operation, params):
     # 서울시 대중교통 경로조회(pathinfo) API는 공개 문서에
     # serviceKey 요청변수가 없습니다. 인증키를 임의로 붙이지 않습니다.
     query = dict(params)
+    service_key = (os.environ.get("SEOUL_BUS_API_KEY") or "").strip()
+    if not service_key:
+        raise SeoulBusApiError("Vercel 환경변수 SEOUL_BUS_API_KEY가 없습니다.")
+    # 서울시 버스 API 인증키는 ServiceKey 요청변수로 전달합니다.
+    query["ServiceKey"] = service_key
     url = f"{API_BASE}/{operation}?" + urllib.parse.urlencode(query)
     request = urllib.request.Request(
         url,
