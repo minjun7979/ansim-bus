@@ -67,7 +67,6 @@ async function getCurrentLocation() {
       }
     } catch (error) {
       console.error('주변 정류장 API 오류:', error);
-      // GPS 좌표는 이미 확보했습니다. 정류장 API 오류와 GPS 오류를 구분해 표시합니다.
       locationStatus.textContent = '현재 위치 확인 완료! (GPS 정상) 주변 정류장 조회만 실패했습니다: ' + error.message;
     } finally {
       setLocationButton(false);
@@ -113,9 +112,20 @@ function formatDuration(value) {
   return Math.round(number) + '분';
 }
 
-function createRouteCard(route, index, groupName) {
+function createMapUrl(origin, destination) {
+  const url = new URL('https://www.google.com/maps/dir/');
+  url.searchParams.set('api', '1');
+  url.searchParams.set('origin', origin);
+  url.searchParams.set('destination', destination);
+  url.searchParams.set('travelmode', 'transit');
+  return url.toString();
+}
+
+function createRouteCard(route, index, groupName, fallbackOrigin, fallbackDestination) {
   const card = document.createElement('article');
   card.className = 'route-card';
+  card.tabIndex = 0;
+  card.setAttribute('role', 'link');
 
   const objects = collectObjects(route);
   const name = firstValue(objects, ['routeNm', 'busRouteNm', 'routeName', 'lineName', 'subwayNm']);
@@ -124,6 +134,21 @@ function createRouteCard(route, index, groupName) {
   const time = firstValue(objects, ['time', 'totTime', 'travelTime', 'duration']);
   const distance = firstValue(objects, ['distance', 'totalDistance']);
   const description = firstValue(objects, ['description', 'dataString']);
+
+  // 승차·하차 정류장 정보가 있으면 해당 정류장을, 없으면 검색한 출발지·목적지를 지도에 전달합니다.
+  const mapOrigin = board || fallbackOrigin;
+  const mapDestination = alight || fallbackDestination;
+  const mapUrl = createMapUrl(mapOrigin, mapDestination);
+  card.setAttribute('aria-label', (name || groupName + ' ' + (index + 1)) + ' 경로를 지도에서 확인');
+
+  const openMap = () => window.open(mapUrl, '_blank', 'noopener,noreferrer');
+  card.addEventListener('click', openMap);
+  card.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openMap();
+    }
+  });
 
   const heading = document.createElement('h4');
   heading.textContent = name || (groupName + ' ' + (index + 1));
@@ -144,6 +169,11 @@ function createRouteCard(route, index, groupName) {
   meta.textContent = parts.length ? parts.join(' · ') : '경로 상세정보';
   card.append(meta);
 
+  const mapHint = document.createElement('p');
+  mapHint.className = 'route-map-hint';
+  mapHint.textContent = '눌러서 지도에서 경로 확인 ↗';
+  card.append(mapHint);
+
   if (description && !name) {
     const detail = document.createElement('p');
     detail.className = 'route-detail';
@@ -154,7 +184,7 @@ function createRouteCard(route, index, groupName) {
   return card;
 }
 
-function renderGroup(container, routes, label) {
+function renderGroup(container, routes, label, origin, destination) {
   container.replaceChildren();
   if (!Array.isArray(routes) || routes.length === 0) {
     const empty = document.createElement('p');
@@ -164,7 +194,7 @@ function renderGroup(container, routes, label) {
     return;
   }
   routes.slice(0, 6).forEach((route, index) => {
-    container.append(createRouteCard(route, index, label));
+    container.append(createRouteCard(route, index, label, origin, destination));
   });
 }
 
@@ -219,9 +249,9 @@ async function searchRoutes(event) {
       return;
     }
 
-    resultSummary.textContent = startName + ' → ' + endName + ' 경로 검색 결과입니다.';
-    renderGroup(directRoutes, data.direct_routes, '직행 버스');
-    renderGroup(transferRoutes, data.transfer_routes, '환승 경로');
+    resultSummary.textContent = startName + ' → ' + endName + ' 경로 검색 결과입니다. 원하는 경로 카드를 누르면 지도에서 자세히 볼 수 있습니다.';
+    renderGroup(directRoutes, data.direct_routes, '직행 버스', startName, endName);
+    renderGroup(transferRoutes, data.transfer_routes, '환승 경로', startName, endName);
 
     if (Array.isArray(data.warnings) && data.warnings.length) {
       apiWarning.hidden = false;
@@ -240,7 +270,6 @@ async function searchRoutes(event) {
     apiWarning.replaceChildren();
     apiWarning.append(document.createTextNode('서울시 경로 API 응답이 지연되고 있습니다. 실제 대중교통 경로는 아래에서 확인할 수 있습니다. '));
 
-    // 서울시 경로 API가 응답하지 않을 때 Google 지도 대중교통 길찾기로 연결하는 대체 경로입니다.
     const fallbackUrl = new URL('https://www.google.com/maps/dir/');
     fallbackUrl.searchParams.set('api', '1');
     if (origin === '현재 위치' && currentLatitude !== null && currentLongitude !== null) {
