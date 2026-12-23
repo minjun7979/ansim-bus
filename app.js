@@ -298,10 +298,10 @@ async function searchRoutes(event) {
     }
   } catch (error) {
     console.error('경로 검색 오류:', error);
-    resultSummary.textContent = '서울시 경로 서버에 연결하지 못했습니다.';
+    resultSummary.textContent = '서울시 경로 API에서 경로를 가져오지 못했습니다.';
     apiWarning.hidden = false;
     apiWarning.replaceChildren();
-    apiWarning.append(document.createTextNode('서울시 경로 API 응답이 지연되고 있습니다. 실제 대중교통 경로는 아래에서 확인할 수 있습니다. '));
+    apiWarning.append(document.createTextNode('실패 원인: ' + (error.message || '알 수 없는 오류') + ' 실제 대중교통 경로는 아래 지도에서 계속 확인할 수 있습니다. '));
 
     const fallbackUrl = new URL('https://www.google.com/maps/dir/');
     fallbackUrl.searchParams.set('api', '1');
