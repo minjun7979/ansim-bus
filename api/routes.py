@@ -149,7 +149,7 @@ def _find_locations(value, output):
 
 
 def _search_location(keyword):
-    payload = _request("getLocationInfoList", {"stSrch": keyword})
+    payload = _request("getLocationInfo", {"stSrch": keyword})
     matches = []
     _find_locations(payload, matches)
     if not matches:
@@ -245,8 +245,8 @@ class handler(BaseHTTPRequestHandler):
             warnings = []
             # 버스만 이용하는 경로와 버스·지하철 환승 경로를 병렬로 조회합니다.
             with ThreadPoolExecutor(max_workers=2) as executor:
-                direct_future = executor.submit(_request, "getPathInfoByBusList", coordinates)
-                transfer_future = executor.submit(_request, "getPathInfoByBusNSubList", coordinates)
+                direct_future = executor.submit(_request, "getPathInfoByBus", coordinates)
+                transfer_future = executor.submit(_request, "getPathInfoByBusNSub", coordinates)
                 try:
                     direct_payload = direct_future.result()
                 except Exception as exc:
