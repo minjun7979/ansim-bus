@@ -197,9 +197,28 @@ function createRouteCard(route, index, groupName, fallbackOrigin, fallbackDestin
       .catch(() => {
         arrival.textContent = '탑승 정류장 버스 도착 예상: 조회 실패';
       });
+  } else if (name && board) {
+    const arrivalQuery = new URLSearchParams({
+      routeName: name,
+      stationName: board
+    });
+    fetch('/api/arrival?' + arrivalQuery.toString())
+      .then((response) => response.json())
+      .then((data) => {
+        if (data.status === 'success' && data.first) {
+          arrival.textContent = '탑승 정류장 버스 도착 예상: ' + data.first;
+          if (data.second) arrival.textContent += ' · 다음 버스: ' + data.second;
+        } else {
+          arrival.textContent = '탑승 정류장 버스 도착 예상: 확인할 수 없습니다.';
+          arrival.title = data.message || '노선 또는 정류장 정보를 확인하지 못했습니다.';
+        }
+      })
+      .catch(() => {
+        arrival.textContent = '탑승 정류장 버스 도착 예상: 조회 실패';
+      });
   } else {
-    arrival.textContent = '탑승 정류장 버스 도착 예상: 경로의 정류장 정보 부족';
-    arrival.title = '실시간 도착정보 조회에 필요한 정류장 ID, 노선 ID, 정류장 순번을 찾지 못했습니다.';
+    arrival.textContent = '탑승 정류장 버스 도착 예상: 경로의 노선·정류장 이름 부족';
+    arrival.title = '실시간 도착정보 조회를 위해 버스 번호와 탑승 정류장 이름이 필요합니다.';
   }
 
   const mapHint = document.createElement('p');
