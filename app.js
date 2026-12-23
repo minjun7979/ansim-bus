@@ -131,8 +131,11 @@ function createRouteCard(route, index, groupName, fallbackOrigin, fallbackDestin
   const name = firstValue(objects, ['routeNm', 'busRouteNm', 'routeName', 'lineName', 'subwayNm']);
   const board = firstValue(objects, ['fname', 'startStationNm', 'boardingStation', 'fromName']);
   const alight = firstValue([...objects].reverse(), ['tname', 'endStationNm', 'alightingStation', 'toName']);
-  const time = firstValue(objects, ['time', 'totTime', 'travelTime', 'duration']);
+  const time = firstValue(objects, ['totalTime', 'totTime', 'time', 'travelTime', 'duration']);
   const distance = firstValue(objects, ['distance', 'totalDistance']);
+  const arrivalStopId = firstValue(objects, ['stId', 'stationId', 'station_id']);
+  const arrivalRouteId = firstValue(objects, ['busRouteId', 'routeId']);
+  const arrivalOrder = firstValue(objects, ['ord', 'stationOrd', 'seq', 'startOrd']);
   const description = firstValue(objects, ['description', 'dataString']);
 
   // 승차·하차 정류장 정보가 있으면 해당 정류장을, 없으면 검색한 출발지·목적지를 지도에 전달합니다.
@@ -164,10 +167,40 @@ function createRouteCard(route, index, groupName, fallbackOrigin, fallbackDestin
   const meta = document.createElement('p');
   meta.className = 'route-meta';
   const parts = [];
-  if (time) parts.push('예상 ' + formatDuration(time));
+  if (time) parts.push('목적지까지 약 ' + formatDuration(time));
   if (distance) parts.push('거리 ' + distance);
-  meta.textContent = parts.length ? parts.join(' · ') : '경로 상세정보';
+  meta.textContent = parts.length ? parts.join(' · ') : '목적지까지 소요시간 정보 없음';
   card.append(meta);
+
+  const arrival = document.createElement('p');
+  arrival.className = 'route-arrival';
+  arrival.textContent = '탑승 정류장 버스 도착 예상: 조회 중...';
+  card.append(arrival);
+
+  if (arrivalStopId && arrivalRouteId && arrivalOrder) {
+    const arrivalQuery = new URLSearchParams({
+      stId: arrivalStopId,
+      busRouteId: arrivalRouteId,
+      ord: arrivalOrder
+    });
+    fetch('/api/arrival?' + arrivalQuery.toString())
+      .then((response) => response.json())
+      .then((data) => {
+        if (data.status === 'success' && data.first) {
+          arrival.textContent = '탑승 정류장 버스 도착 예상: ' + data.first;
+          if (data.second) arrival.textContent += ' · 다음 버스: ' + data.second;
+        } else {
+          arrival.textContent = '탑승 정류장 버스 도착 예상: 확인할 수 없습니다.';
+          arrival.title = data.message || '도착정보가 제공되지 않았습니다.';
+        }
+      })
+      .catch(() => {
+        arrival.textContent = '탑승 정류장 버스 도착 예상: 조회 실패';
+      });
+  } else {
+    arrival.textContent = '탑승 정류장 버스 도착 예상: 경로의 정류장 정보 부족';
+    arrival.title = '실시간 도착정보 조회에 필요한 정류장 ID, 노선 ID, 정류장 순번을 찾지 못했습니다.';
+  }
 
   const mapHint = document.createElement('p');
   mapHint.className = 'route-map-hint';
